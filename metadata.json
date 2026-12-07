@@ -1,0 +1,6 @@
+{
+  "name": "MiniForge 3D",
+  "description": "Lightweight dark-themed 3D modeling workstation with object creation, mesh editing, PBR materials, OBJ/STL/GLTF/GLB import-export, and C# WPF Windows project export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

@@ -1,0 +1,26 @@
+<div class="w-screen h-screen flex flex-col overflow-hidden bg-[#16181d] text-[#e4e7ee]">
+  <!-- Top Menu Bar & Main Toolbar -->
+  <app-top-bar />
+
+  <!-- Main Workspace Area -->
+  <main class="flex-1 min-h-0 flex overflow-hidden">
+    <!-- Left Object & Tool Shelf -->
+    <app-tool-shelf />
+
+    <!-- Center 3D WebGL Viewport -->
+    <div class="flex-1 min-w-0 min-h-0 relative">
+      <app-viewport />
+    </div>
+
+    <!-- Right Collapsible Outliner & Inspector -->
+    @if (store.sidebarVisible()) {
+      <app-inspector />
+    }
+  </main>
+
+  <!-- Bottom Timeline & Status Bar -->
+  <app-timeline-bar />
+
+  <!-- Modals & Command Palette -->
+  <app-dialogs />
+</div>

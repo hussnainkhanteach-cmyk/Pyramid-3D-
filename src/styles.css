@@ -1,0 +1,124 @@
+@import url('https://fonts.googleapis.com/icon?family=Material+Icons');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #16181d;
+    color: #e4e7ee;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    user-select: none;
+  }
+
+  input,
+  textarea {
+    user-select: text;
+  }
+
+  /* Custom compact dark scrollbars for CAD panels */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #16181d;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #303542;
+    border-radius: 3px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #42495a;
+  }
+
+  /* Compact numeric inputs */
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type='number'] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
+  /* Compact range slider */
+  input[type='range'].mf-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 4px;
+    border-radius: 2px;
+    background: #2b303c;
+    outline: none;
+    cursor: pointer;
+  }
+
+  input[type='range'].mf-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 2px;
+    background: #4f7cff;
+    border: 1px solid #82a3ff;
+    cursor: pointer;
+    transition: transform 0.1s ease;
+  }
+
+  input[type='range'].mf-slider::-webkit-slider-thumb:hover {
+    transform: scale(1.12);
+    background: #678eff;
+  }
+
+  input[type='range'].mf-slider::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border-radius: 2px;
+    background: #4f7cff;
+    border: 1px solid #82a3ff;
+    cursor: pointer;
+  }
+}
+
+.mat-icon {
+  font-family: 'Material Icons' !important;
+  font-weight: normal;
+  font-style: normal;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  line-height: 1 !important;
+  flex-shrink: 0;
+}
+
+.mf-icon-xs {
+  font-size: 14px !important;
+  width: 14px !important;
+  height: 14px !important;
+}
+
+.mf-icon-sm {
+  font-size: 16px !important;
+  width: 16px !important;
+  height: 16px !important;
+}
+
+.mf-icon-md {
+  font-size: 18px !important;
+  width: 18px !important;
+  height: 18px !important;
+}
