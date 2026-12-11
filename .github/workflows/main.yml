@@ -1,0 +1,287 @@
+name: Build Windows desktop
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Build and package MiniForge 3D
+        shell: pwsh
+        run: .\desktop\windows\build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MiniForge3D-Windows-x64
+          path: dist/windows/MiniForge3D-Windows-x64.zip
+          if-no-files-found: error
+‎desktop/windows/CMakeLists.txt‎
++43
+Lines changed: 43 additions & 0 deletions
+Diff line number	Diff line change
+cmake_minimum_required(VERSION 3.21)
+project(MiniForge3D LANGUAGES CXX)
+if(NOT WIN32)
+  message(FATAL_ERROR "MiniForge 3D desktop can only be built on Windows.")
+endif()
+set(WEBVIEW2_SDK_DIR "" CACHE PATH "Root directory of the Microsoft.Web.WebView2 NuGet package")
+set(WEB_ASSETS_DIR "" CACHE PATH "Directory containing the built Angular browser application")
+if(NOT EXISTS "${WEBVIEW2_SDK_DIR}/build/native/include/WebView2.h")
+  message(FATAL_ERROR "Set WEBVIEW2_SDK_DIR to an extracted Microsoft.Web.WebView2 NuGet package.")
+endif()
+if(NOT EXISTS "${WEB_ASSETS_DIR}/index.html")
+  message(FATAL_ERROR "Set WEB_ASSETS_DIR to the built browser output containing index.html.")
+endif()
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+  set(WEBVIEW2_ARCH x64)
+else()
+  set(WEBVIEW2_ARCH x86)
+endif()
+set(WEBVIEW2_LOADER "${WEBVIEW2_SDK_DIR}/build/native/${WEBVIEW2_ARCH}/WebView2LoaderStatic.lib")
+if(NOT EXISTS "${WEBVIEW2_LOADER}")
+  message(FATAL_ERROR "WebView2 loader library not found: ${WEBVIEW2_LOADER}")
+endif()
+add_executable(MiniForge3D WIN32 src/main.cpp)
+target_compile_features(MiniForge3D PRIVATE cxx_std_17)
+target_compile_definitions(MiniForge3D PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_include_directories(MiniForge3D PRIVATE "${WEBVIEW2_SDK_DIR}/build/native/include")
+target_link_libraries(MiniForge3D PRIVATE "${WEBVIEW2_LOADER}" ole32 shell32 user32)
+add_custom_command(
+  TARGET MiniForge3D POST_BUILD
+  COMMAND "${CMAKE_COMMAND}" -E copy_directory
+    "${WEB_ASSETS_DIR}"
+    "$<TARGET_FILE_DIR:MiniForge3D>/web"
+  VERBATIM
+)
+‎desktop/windows/README.md‎
++27
+Lines changed: 27 additions & 0 deletions
+Diff line number	Diff line change
+# MiniForge 3D for Windows
+This C++17 desktop shell opens the existing MiniForge 3D editor in Microsoft
+Edge WebView2. The editor's browser assets are copied beside the executable and
+served from a local virtual host, so the app does not need a web server.
+## Build a Windows package
+On Windows 10/11, install Bun, CMake, and Visual Studio Build Tools with the
+**Desktop development with C++** workload. The Evergreen Microsoft Edge
+WebView2 Runtime must be installed to run the app; download it from the
+[Microsoft WebView2 page](https://developer.microsoft.com/microsoft-edge/webview2/).
+From the repository root, run:
+```powershell
+.\desktop\windows\build.ps1
+```
+The script builds the Angular editor, downloads the WebView2 SDK, compiles the
+native C++ host, and creates `dist\windows\MiniForge3D-Windows-x64.zip`. Extract
+the whole archive and run `MiniForge3D.exe`; keep the `web` folder beside it.
+Use `-Architecture Win32` to build a 32-bit package.
+The repository's **Build Windows desktop** GitHub Actions workflow runs the
+same script on each push and publishes the ZIP as a downloadable workflow
+artifact under that run's **Artifacts** section.
+‎desktop/windows/build.ps1‎
++68
+Lines changed: 68 additions & 0 deletions
+Diff line number	Diff line change
+param(
+  [ValidateSet("x64", "Win32")]
+  [string]$Architecture = "x64",
+  [ValidateSet("Debug", "Release", "RelWithDebInfo", "MinSizeRel")]
+  [string]$Configuration = "Release"
+)
+$ErrorActionPreference = "Stop"
+$repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
+$temporaryRoot = Join-Path ([System.IO.Path]::GetTempPath()) "MiniForge3D-$([guid]::NewGuid().ToString('N'))"
+$webViewVersion = "1.0.2903.40"
+$packageUrl = "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$webViewVersion/microsoft.web.webview2.$webViewVersion.nupkg"
+$outputDirectory = Join-Path $repositoryRoot "dist/windows"
+$outputArchive = Join-Path $outputDirectory "MiniForge3D-Windows-$($Architecture.ToLowerInvariant()).zip"
+function Assert-LastCommandSucceeded([string]$CommandName) {
+  if ($LASTEXITCODE -ne 0) {
+    throw "$CommandName failed with exit code $LASTEXITCODE."
+  }
+}
+try {
+  $null = New-Item -ItemType Directory -Path $temporaryRoot
+  $webViewPackage = Join-Path $temporaryRoot "webview2.nupkg"
+  $webViewArchive = Join-Path $temporaryRoot "webview2.zip"
+  $webViewDirectory = Join-Path $temporaryRoot "webview2"
+  $buildDirectory = Join-Path $temporaryRoot "build"
+  $packageDirectory = Join-Path $temporaryRoot "package"
+  $browserAssets = Join-Path $repositoryRoot "dist/app/browser"
+  Push-Location $repositoryRoot
+  try {
+    bun install --frozen-lockfile
+    Assert-LastCommandSucceeded "bun install"
+    bun run build
+    Assert-LastCommandSucceeded "Angular build"
+  } finally {
+    Pop-Location
+  }
+  if (-not (Test-Path (Join-Path $browserAssets "index.html"))) {
+    throw "Angular browser output was not found at $browserAssets."
+  }
+  Invoke-WebRequest -Uri $packageUrl -OutFile $webViewPackage
+  Copy-Item -LiteralPath $webViewPackage -Destination $webViewArchive
+  Expand-Archive -LiteralPath $webViewArchive -DestinationPath $webViewDirectory
+  cmake -S (Join-Path $PSScriptRoot ".") -B $buildDirectory -A $Architecture `
+    "-DWEBVIEW2_SDK_DIR=$webViewDirectory" "-DWEB_ASSETS_DIR=$browserAssets"
+  Assert-LastCommandSucceeded "CMake configure"
+  cmake --build $buildDirectory --config $Configuration --parallel
+  Assert-LastCommandSucceeded "CMake build"
+  $executableDirectory = Join-Path $buildDirectory $Configuration
+  $null = New-Item -ItemType Directory -Path $packageDirectory
+  Copy-Item -LiteralPath (Join-Path $executableDirectory "MiniForge3D.exe") -Destination $packageDirectory
+  Copy-Item -LiteralPath (Join-Path $executableDirectory "web") -Destination $packageDirectory -Recurse
+  Copy-Item -LiteralPath (Join-Path $PSScriptRoot "README.md") -Destination $packageDirectory
+  $null = New-Item -ItemType Directory -Path $outputDirectory -Force
+  Compress-Archive -Path (Join-Path $packageDirectory "*") -DestinationPath $outputArchive -Force
+  Write-Host "Created $outputArchive"
+} finally {
+  if (Test-Path $temporaryRoot) {
+    Remove-Item -LiteralPath $temporaryRoot -Recurse -Force
+  }
+}
+‎desktop/windows/src/main.cpp‎
++167
+Lines changed: 167 additions & 0 deletions
+Diff line number	Diff line change
+#include <windows.h>
+#include <filesystem>
+#include <system_error>
+#include <WebView2.h>
+#include <wrl.h>
+namespace {
+using Microsoft::WRL::Callback;
+using Microsoft::WRL::ComPtr;
+constexpr wchar_t kWindowClass[] = L"MiniForge3DWindow";
+constexpr wchar_t kVirtualHost[] = L"app.miniforge.local";
+ComPtr<ICoreWebView2Controller> g_controller;
+ComPtr<ICoreWebView2> g_webView;
+void ShowError(HWND window, const wchar_t* message) {
+  MessageBoxW(window, message, L"MiniForge 3D", MB_OK | MB_ICONERROR);
+}
+void ResizeWebView(HWND window) {
+  if (!g_controller) {
+    return;
+  }
+  RECT bounds{};
+  GetClientRect(window, &bounds);
+  g_controller->put_Bounds(bounds);
+}
+void StartWebView(HWND window, const std::filesystem::path& webDirectory) {
+  const HRESULT result = CreateCoreWebView2EnvironmentWithOptions(
+      nullptr, nullptr, nullptr,
+      Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
+          [window, webDirectory](HRESULT environmentResult,
+                                 ICoreWebView2Environment* environment) -> HRESULT {
+            if (FAILED(environmentResult) || environment == nullptr) {
+              ShowError(window,
+                        L"Microsoft Edge WebView2 Runtime is required. Install the "
+                        L"Evergreen WebView2 Runtime and restart MiniForge 3D.");
+              return FAILED(environmentResult) ? environmentResult : E_POINTER;
+            }
+            return environment->CreateCoreWebView2Controller(
+                window,
+                Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+                    [window, webDirectory](HRESULT controllerResult,
+                                           ICoreWebView2Controller* controller) -> HRESULT {
+                      if (FAILED(controllerResult) || controller == nullptr) {
+                        ShowError(window, L"Could not create the MiniForge 3D window.");
+                        return FAILED(controllerResult) ? controllerResult : E_POINTER;
+                      }
+                      g_controller = controller;
+                      const HRESULT viewResult = g_controller->get_CoreWebView2(&g_webView);
+                      if (FAILED(viewResult) || !g_webView) {
+                        ShowError(window, L"Could not initialize the 3D editor.");
+                        return viewResult;
+                      }
+                      ResizeWebView(window);
+                      const HRESULT mappingResult = g_webView->SetVirtualHostNameToFolderMapping(
+                          kVirtualHost, webDirectory.c_str(),
+                          COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW);
+                      if (FAILED(mappingResult)) {
+                        ShowError(window, L"Could not load the bundled editor files.");
+                        return mappingResult;
+                      }
+                      return g_webView->Navigate(L"https://app.miniforge.local/index.html");
+                    })
+                    .Get());
+          })
+          .Get());
+  if (FAILED(result)) {
+    ShowError(window,
+              L"Could not start WebView2. Install the Evergreen WebView2 Runtime and try again.");
+  }
+}
+LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+  switch (message) {
+    case WM_CREATE: {
+      wchar_t executablePath[32768]{};
+      const DWORD length = GetModuleFileNameW(nullptr, executablePath, ARRAYSIZE(executablePath));
+      if (length == 0 || length >= ARRAYSIZE(executablePath)) {
+        ShowError(window, L"Could not find the application folder.");
+        return -1;
+      }
+      const auto webDirectory = std::filesystem::path(executablePath).parent_path() / L"web";
+      std::error_code fileError;
+      if (!std::filesystem::exists(webDirectory / L"index.html", fileError)) {
+        ShowError(window,
+                  L"The editor files are missing. Extract the complete MiniForge 3D package "
+                  L"and keep the web folder next to the executable.");
+        return -1;
+      }
+      StartWebView(window, webDirectory);
+      return 0;
+    }
+    case WM_SIZE:
+      ResizeWebView(window);
+      return 0;
+    case WM_DESTROY:
+      g_webView.Reset();
+      g_controller.Reset();
+      PostQuitMessage(0);
+      return 0;
+    default:
+      return DefWindowProcW(window, message, wParam, lParam);
+  }
+}
+}  // namespace
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
+  const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  if (FAILED(comResult)) {
+    ShowError(nullptr, L"Could not initialize the Windows desktop environment.");
+    return 1;
+  }
+  WNDCLASSEXW windowClass{};
+  windowClass.cbSize = sizeof(windowClass);
+  windowClass.hInstance = instance;
+  windowClass.lpfnWndProc = WindowProcedure;
+  windowClass.lpszClassName = kWindowClass;
+  windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+  windowClass.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+  windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+  if (RegisterClassExW(&windowClass) == 0) {
+    ShowError(nullptr, L"Could not register the application window.");
+    CoUninitialize();
+    return 1;
+  }
+  HWND window = CreateWindowExW(
+      0, kWindowClass, L"MiniForge 3D", WS_OVERLAPPEDWINDOW,
+      CW_USEDEFAULT, CW_USEDEFAULT, 1440, 900, nullptr, nullptr, instance, nullptr);
+  if (window == nullptr) {
+    ShowError(nullptr, L"Could not create the application window.");
+    CoUninitialize();
+    return 1;
+  }
+  ShowWindow(window, showCommand);
+  UpdateWindow(window);
+  MSG message{};
+  while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+    TranslateMessage(&message);
+    DispatchMessageW(&message);
+  }
+  CoUninitialize();
+  return static_cast<int>(message.wParam);
+}
