@@ -38,13 +38,20 @@ try {
   }
 
   $angularOutput = Join-Path $repositoryRoot "dist/app"
-  $browserIndex = Get-ChildItem -Path $angularOutput -Filter "index.html" -File -Recurse -ErrorAction SilentlyContinue |
-    Where-Object { $_.FullName -notmatch '[\\/]server[\\/]' } |
+  $browserIndex = Get-ChildItem -Path $angularOutput -File -Recurse -ErrorAction SilentlyContinue |
+    Where-Object {
+      $_.Name -in @("index.html", "index.csr.html") -and
+        $_.FullName -notmatch '[\\/]server[\\/]'
+    } |
+    Sort-Object @{ Expression = { if ($_.Name -eq "index.html") { 0 } else { 1 } } } |
     Select-Object -First 1
   if ($null -eq $browserIndex) {
-    throw "Angular browser index.html was not found under $angularOutput."
+    throw "Angular browser index.html or index.csr.html was not found under $angularOutput."
   }
   $browserAssets = $browserIndex.Directory.FullName
+  if ($browserIndex.Name -eq "index.csr.html") {
+    Copy-Item -LiteralPath $browserIndex.FullName -Destination (Join-Path $browserAssets "index.html")
+  }
 
   Invoke-WebRequest -Uri $packageUrl -OutFile $webViewPackage
   Copy-Item -LiteralPath $webViewPackage -Destination $webViewArchive
