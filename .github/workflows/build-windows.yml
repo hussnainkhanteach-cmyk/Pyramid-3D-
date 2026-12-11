@@ -1,0 +1,20 @@
+name: Build Windows desktop
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Build and package MiniForge 3D
+        shell: pwsh
+        run: .\desktop\windows\build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MiniForge3D-Windows-x64
+          path: dist/windows/MiniForge3D-Windows-x64.zip
+          if-no-files-found: error
